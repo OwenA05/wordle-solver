@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>After SLATE — Wordle next-guess helper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#12161f; --surface:#1b212d; --surface2:#222b39; --line:#2d3747;
+  --ink:#e9edf4; --muted:#8a94a6; --faint:#5b6577;
+  --absent:#39414f; --present:#c79a1f; --correct:#4f9a5c; --accent:#6ea8fe;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:Inter,system-ui,sans-serif; line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  display:flex; justify-content:center;
+}
+.wrap{width:100%; max-width:600px; padding:28px 20px 72px;}
+header h1{
+  font-family:Fraunces,Georgia,serif; font-weight:600; font-size:28px;
+  letter-spacing:-.01em; margin:0 0 4px;
+}
+header p{color:var(--muted); margin:0 0 26px; font-size:14.5px; max-width:52ch;}
+.section-label{font-size:13px; color:var(--faint); margin:0 0 10px;}
+
+/* tile row */
+.tiles{display:flex; gap:9px; margin-bottom:8px;}
+.tile{
+  flex:1; aspect-ratio:1/1; max-width:72px; border-radius:11px;
+  background:var(--absent); border:1px solid rgba(255,255,255,.06);
+  display:flex; align-items:center; justify-content:center;
+  font-weight:800; font-size:clamp(24px,7vw,34px); color:#fff;
+  cursor:pointer; user-select:none; transition:background .13s ease, transform .08s ease;
+}
+.tile:active{transform:scale(.94)}
+.tile.present{background:var(--present)}
+.tile.correct{background:var(--correct)}
+.hint{color:var(--faint); font-size:12.5px; margin:0 0 22px;}
+.hint b{color:var(--muted); font-weight:500}
+
+/* result card */
+.card{
+  background:var(--surface); border:1px solid var(--line); border-radius:16px;
+  padding:22px 22px 20px; margin-bottom:14px;
+}
+.rec-head{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:2px;}
+.rec-word{
+  font-family:Fraunces,Georgia,serif; font-weight:700; font-size:clamp(40px,13vw,60px);
+  letter-spacing:.02em; line-height:1; cursor:pointer; color:var(--ink);
+  text-transform:lowercase;
+}
+.rec-word:hover{color:var(--accent)}
+.copy{font-size:11.5px; color:var(--faint);}
+.rec-sub{color:var(--muted); font-size:14px; margin-top:12px;}
+.rec-sub b{color:var(--ink); font-weight:600}
+
+.toggle{display:inline-flex; background:var(--bg); border:1px solid var(--line);
+  border-radius:9px; padding:3px; gap:3px; margin-top:16px;}
+.toggle button{
+  border:0; background:transparent; color:var(--muted); font:inherit; font-size:12.5px;
+  padding:5px 11px; border-radius:6px; cursor:pointer;
+}
+.toggle button.on{background:var(--surface2); color:var(--ink);}
+
+.answers{margin-top:14px; display:flex; flex-wrap:wrap; gap:6px;}
+.chip{background:var(--bg); border:1px solid var(--line); color:var(--muted);
+  border-radius:6px; padding:3px 8px; font-size:12.5px; text-transform:lowercase;}
+.note{color:var(--faint); font-size:12.5px; margin-top:12px;}
+
+.solved{font-family:Fraunces,serif; font-size:26px; color:var(--correct); font-weight:600;}
+.unreach .rec-word{color:var(--faint); font-size:22px; font-family:Inter,sans-serif; font-weight:600;}
+
+/* reference */
+details{margin-top:26px; border-top:1px solid var(--line); padding-top:18px;}
+summary{cursor:pointer; color:var(--muted); font-size:14px; list-style:none;}
+summary::-webkit-details-marker{display:none}
+summary span{color:var(--faint); font-size:12.5px;}
+.tbl{margin-top:14px; overflow-x:auto;}
+table{width:100%; border-collapse:collapse; font-size:13px;}
+th{color:var(--faint); font-weight:500; text-align:left; padding:6px 8px; font-size:11.5px;}
+td{padding:6px 8px; border-top:1px solid var(--line); color:var(--muted); white-space:nowrap;}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--surface)}
+td .w{color:var(--ink); text-transform:lowercase}
+.mini{display:inline-flex; gap:2px; vertical-align:middle}
+.mini i{width:13px; height:13px; border-radius:3px; background:var(--absent); display:inline-block}
+.mini i.p{background:var(--present)} .mini i.c{background:var(--correct)}
+@media (max-width:420px){ td,th{padding:5px 6px} .chip{font-size:11.5px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>After <span style="font-style:italic">slate</span></h1>
+    <p>Tap each square to match the colors Wordle gave you, and get the strongest next guess. Every reachable pattern is covered.</p>
+  </header>
+
+  <p class="section-label">Your SLATE result</p>
+  <div class="tiles" id="tiles"></div>
+  <p class="hint">Tap a tile to cycle: <b>gray</b> → <b>yellow</b> → <b>green</b></p>
+
+  <div class="card" id="result"></div>
+
+  <details>
+    <summary>All 146 reachable patterns &nbsp;<span>(tap any row to load it)</span></summary>
+    <div class="tbl"><table>
+      <thead><tr><th>Pattern</th><th>Left</th><th>Familiar</th><th>Max&#8209;info</th></tr></thead>
+      <tbody id="refbody"></tbody>
+    </table></div>
+  </details>
+</div>
+
+<script>
+const DATA = {".....": {"n": 221, "best": "cornu", "bi": 0, "exp": 6.05, "ba": "round", "ea": 6.41}, "....y": {"n": 164, "best": "nidor", "bi": 0, "exp": 6.59, "ba": "decor", "ea": 7.65}, "..y..": {"n": 135, "best": "minor", "bi": 1, "exp": 4.69, "ba": "minor", "ea": 4.69}, "....g": {"n": 106, "best": "groin", "bi": 1, "exp": 4.15, "ba": "groin", "ea": 4.15}, "...y.": {"n": 86, "best": "toric", "bi": 0, "exp": 3.14, "ba": "tonic", "ea": 3.33}, ".y...": {"n": 86, "best": "dilly", "bi": 1, "exp": 3.67, "ba": "dilly", "ea": 3.67}, "...yy": {"n": 72, "best": "deter", "bi": 1, "exp": 3.36, "ba": "deter", "ea": 3.36}, "..y.y": {"n": 61, "best": "remen", "bi": 0, "exp": 4.34, "ba": "cyber", "ea": 5.07}, ".y..y": {"n": 61, "best": "newer", "bi": 1, "exp": 3.66, "ba": "newer", "ea": 3.66}, ".yy..": {"n": 57, "best": "rainy", "bi": 1, "exp": 3.88, "ba": "rainy", "ea": 3.88}, "g....": {"n": 56, "best": "pronk", "bi": 0, "exp": 2.71, "ba": "phony", "ea": 2.86}, "..yy.": {"n": 51, "best": "dicot", "bi": 0, "exp": 3.16, "ba": "taint", "ea": 3.43}, "..g..": {"n": 48, "best": "drown", "bi": 1, "exp": 2.67, "ba": "drown", "ea": 2.67}, "y....": {"n": 42, "best": "humor", "bi": 1, "exp": 2.38, "ba": "humor", "ea": 2.38}, ".g...": {"n": 39, "best": "bunco", "bi": 0, "exp": 2.03, "ba": "cumin", "ea": 2.49}, "g..y.": {"n": 39, "best": "pinot", "bi": 0, "exp": 2.38, "ba": "print", "ea": 2.64}, "...g.": {"n": 37, "best": "mohur", "bi": 0, "exp": 2.3, "ba": "briny", "ea": 2.35}, "g...g": {"n": 32, "best": "chirp", "bi": 1, "exp": 2.0, "ba": "chirp", "ea": 2.0}, "..y.g": {"n": 31, "best": "garni", "bi": 0, "exp": 2.29, "ba": "groin", "ea": 2.55}, ".yy.y": {"n": 31, "best": "gyred", "bi": 0, "exp": 2.94, "ba": "nerdy", "ea": 3.13}, "..g.g": {"n": 28, "best": "prick", "bi": 1, "exp": 3.14, "ba": "prick", "ea": 3.14}, "g...y": {"n": 28, "best": "hewer", "bi": 0, "exp": 1.71, "ba": "newer", "ea": 1.86}, "y...g": {"n": 27, "best": "cornu", "bi": 0, "exp": 1.81, "ba": "mourn", "ea": 1.96}, "..yyy": {"n": 25, "best": "treed", "bi": 0, "exp": 2.04, "ba": "there", "ea": 2.2}, "y..y.": {"n": 24, "best": "trois", "bi": 0, "exp": 1.75, "ba": "droit", "ea": 1.92}, "g.g..": {"n": 23, "best": "chirk", "bi": 0, "exp": 1.87, "ba": "nymph", "ea": 1.96}, ".y..g": {"n": 21, "best": "being", "bi": 1, "exp": 1.38, "ba": "being", "ea": 1.38}, ".gg..": {"n": 20, "best": "prick", "bi": 1, "exp": 1.8, "ba": "prick", "ea": 1.8}, "..gy.": {"n": 19, "best": "prick", "bi": 1, "exp": 1.53, "ba": "prick", "ea": 1.53}, "y...y": {"n": 19, "best": "rohes", "bi": 0, "exp": 1.53, "ba": "prior", "ea": 1.84}, ".g..y": {"n": 18, "best": "feued", "bi": 0, "exp": 1.33, "ba": "cider", "ea": 1.44}, ".yyy.": {"n": 17, "best": "taint", "bi": 1, "exp": 1.59, "ba": "taint", "ea": 1.59}, "...yg": {"n": 17, "best": "chirp", "bi": 1, "exp": 1.12, "ba": "chirp", "ea": 1.12}, "g.y..": {"n": 17, "best": "yupon", "bi": 0, "exp": 1.47, "ba": "curvy", "ea": 1.59}, "gy...": {"n": 17, "best": "krill", "bi": 1, "exp": 1.35, "ba": "krill", "ea": 1.35}, ".yy.g": {"n": 16, "best": "vangs", "bi": 0, "exp": 2.25, "ba": "angle", "ea": 2.5}, "..yg.": {"n": 15, "best": "carby", "bi": 0, "exp": 1.8, "ba": "harpy", "ea": 2.07}, "y..yy": {"n": 15, "best": "crust", "bi": 1, "exp": 1.53, "ba": "crust", "ea": 1.53}, "y.y..": {"n": 14, "best": "missy", "bi": 1, "exp": 1.14, "ba": "missy", "ea": 1.14}, ".y.y.": {"n": 14, "best": "guyot", "bi": 0, "exp": 1.14, "ba": "grunt", "ea": 1.29}, "g.gy.": {"n": 14, "best": "print", "bi": 1, "exp": 1.71, "ba": "print", "ea": 1.71}, ".gy..": {"n": 13, "best": "auloi", "bi": 0, "exp": 1.31, "ba": "aglow", "ea": 1.62}, "y.g..": {"n": 13, "best": "brugh", "bi": 0, "exp": 1.31, "ba": "bough", "ea": 1.46}, ".g..g": {"n": 13, "best": "gopik", "bi": 0, "exp": 1.46, "ba": "eking", "ea": 1.92}, "g.g.g": {"n": 13, "best": "morph", "bi": 1, "exp": 1.92, "ba": "morph", "ea": 1.92}, "..g.y": {"n": 12, "best": "berry", "bi": 1, "exp": 1.17, "ba": "berry", "ea": 1.17, "ans": ["beach", "beady", "beard", "heady", "heard", "heavy", "peach", "reach", "ready", "rearm", "weary", "yearn"]}, ".gg.g": {"n": 12, "best": "bring", "bi": 1, "exp": 2.17, "ba": "bring", "ea": 2.17, "ans": ["blade", "blame", "blare", "blaze", "flake", "flame", "flare", "glade", "glare", "glaze", "place", "plane"]}, "...gg": {"n": 12, "best": "curio", "bi": 1, "exp": 1.17, "ba": "curio", "ea": 1.17, "ans": ["brute", "butte", "chute", "forte", "quite", "quote", "route", "trite", "unite", "white", "write", "wrote"]}, "gg...": {"n": 12, "best": "hunky", "bi": 1, "exp": 1.33, "ba": "hunky", "ea": 1.33, "ans": ["slick", "slimy", "sling", "slink", "sloop", "slosh", "slump", "slung", "slunk", "slurp", "slush", "slyly"]}, ".yg..": {"n": 11, "best": "curia", "bi": 0, "exp": 1.36, "ba": "brick", "ea": 1.55, "ans": ["avail", "brawl", "chalk", "crawl", "drawl", "frail", "grail", "koala", "loamy", "quail", "qualm"]}, "g..yy": {"n": 11, "best": "mpret", "bi": 0, "exp": 1.18, "ba": "inept", "ea": 1.36, "ans": ["scent", "setup", "sheet", "spent", "steed", "steep", "steer", "stein", "stern", "sweet", "swept"]}, "y.y.g": {"n": 10, "best": "crimp", "bi": 1, "exp": 1.2, "ba": "crimp", "ea": 1.2, "ans": ["abuse", "amuse", "arise", "arose", "aside", "cause", "masse", "parse", "pause", "raise"]}, "...gy": {"n": 10, "best": "pinch", "bi": 1, "exp": 1.2, "ba": "pinch", "ea": 1.2, "ans": ["berth", "deity", "depth", "empty", "hefty", "jetty", "petty", "piety", "teeth", "tenth"]}, ".y.yy": {"n": 10, "best": "wheel", "bi": 1, "exp": 1.2, "ba": "wheel", "ea": 1.2, "ans": ["betel", "dwelt", "extol", "exult", "filet", "hotel", "inlet", "knelt", "motel", "towel"]}, "g.y.y": {"n": 10, "best": "sperm", "bi": 1, "exp": 1.4, "ba": "sperm", "ea": 1.4, "ans": ["safer", "saner", "sedan", "sepia", "shear", "smear", "sneak", "speak", "spear", "swear"]}, ".gy.y": {"n": 8, "best": "kreng", "bi": 0, "exp": 1.0, "ba": "anger", "ea": 1.25, "ans": ["alien", "alley", "bleak", "clean", "clear", "gleam", "glean", "plead"]}, ".yg.y": {"n": 8, "best": "crimp", "bi": 1, "exp": 1.25, "ba": "crimp", "ea": 1.25, "ans": ["email", "leach", "leafy", "leaky", "learn", "mealy", "pearl", "realm"]}, "gyy..": {"n": 8, "best": "hydro", "bi": 1, "exp": 1.0, "ba": "hydro", "ea": 1.0, "ans": ["sadly", "salad", "sally", "salon", "salsa", "salvo", "shoal", "solar"]}, "gyg..": {"n": 8, "best": "child", "bi": 1, "exp": 1.25, "ba": "child", "ea": 1.25, "ans": ["scald", "scalp", "scaly", "shall", "shawl", "small", "snail", "snarl"]}, ".gyy.": {"n": 7, "best": "abaft", "bi": 0, "exp": 1.0, "ba": "abbot", "ea": 1.29, "ans": ["allot", "aloft", "altar", "bloat", "float", "gloat", "ultra"]}, ".g.y.": {"n": 7, "best": "brief", "bi": 1, "exp": 1.0, "ba": "brief", "ea": 1.0, "ans": ["blunt", "blurt", "clout", "flint", "flirt", "flout", "glint"]}, "..gyy": {"n": 7, "best": "bench", "bi": 1, "exp": 1.0, "ba": "bench", "ea": 1.0, "ans": ["enact", "exact", "heart", "meant", "react", "teach", "teary"]}, "g.yy.": {"n": 7, "best": "privy", "bi": 1, "exp": 1.0, "ba": "privy", "ea": 1.0, "ans": ["saint", "satin", "satyr", "squat", "strap", "straw", "stray"]}, "y.g.g": {"n": 6, "best": "beech", "bi": 1, "exp": 1.0, "ba": "beech", "ea": 1.0, "ans": ["abase", "cease", "chase", "erase", "phase", "usage"]}, "..ggg": {"n": 6, "best": "bring", "bi": 1, "exp": 1.0, "ba": "bring", "ea": 1.0, "ans": ["abate", "agate", "crate", "grate", "irate", "ovate"]}, "yyy..": {"n": 6, "best": "basal", "bi": 1, "exp": 1.0, "ba": "basal", "ea": 1.0, "ans": ["basal", "basil", "lasso", "nasal", "palsy", "usual"]}, "y.ygg": {"n": 6, "best": "batch", "bi": 1, "exp": 2.0, "ba": "batch", "ea": 2.0, "ans": ["baste", "caste", "haste", "paste", "taste", "waste"]}, "yg...": {"n": 6, "best": "bluff", "bi": 1, "exp": 1.0, "ba": "bluff", "ea": 1.0, "ans": ["bliss", "blush", "floss", "flush", "gloss", "plush"]}, "ygg..": {"n": 6, "best": "chaos", "bi": 1, "exp": 1.0, "ba": "chaos", "ea": 1.0, "ans": ["clash", "clasp", "class", "flash", "flask", "glass"]}, ".yyyy": {"n": 6, "best": "fumet", "bi": 0, "exp": 1.0, "ba": "after", "ea": 1.33, "ans": ["eclat", "fetal", "later", "metal", "petal", "valet"]}, "y.yg.": {"n": 6, "best": "nymph", "bi": 1, "exp": 1.0, "ba": "nymph", "ea": 1.0, "ans": ["hasty", "nasty", "pasta", "pasty", "tasty", "vista"]}, "gy..y": {"n": 6, "best": "impel", "bi": 1, "exp": 1.33, "ba": "impel", "ea": 1.33, "ans": ["shelf", "shell", "smell", "spell", "spiel", "swell"]}, "g..g.": {"n": 6, "best": "epoxy", "bi": 1, "exp": 1.0, "ba": "epoxy", "ea": 1.0, "ans": ["sixth", "sixty", "smith", "sooth", "sooty", "south"]}, ".gyyy": {"n": 5, "best": "bicep", "bi": 1, "exp": 1.0, "ba": "bicep", "ea": 1.0, "ans": ["alert", "alter", "bleat", "cleat", "pleat"]}, "y.yy.": {"n": 5, "best": "abbot", "bi": 1, "exp": 1.0, "ba": "abbot", "ea": 1.0, "ans": ["angst", "artsy", "ascot", "patsy", "waist"]}, "y.gy.": {"n": 5, "best": "birch", "bi": 1, "exp": 1.0, "ba": "birch", "ea": 1.0, "ans": ["boast", "coast", "roast", "toast", "trash"]}, "y..g.": {"n": 5, "best": "dogma", "bi": 1, "exp": 1.0, "ba": "dogma", "ea": 1.0, "ans": ["dusty", "gusto", "gusty", "musty", "rusty"]}, ".y.yg": {"n": 5, "best": "attic", "bi": 1, "exp": 1.0, "ba": "attic", "ea": 1.0, "ans": ["lithe", "tilde", "title", "tulle", "utile"]}, "gy.y.": {"n": 5, "best": "atoll", "bi": 1, "exp": 1.0, "ba": "atoll", "ea": 1.0, "ans": ["spilt", "split", "still", "stilt", "stool"]}, ".gy.g": {"n": 4, "best": "anvil", "bi": 1, "exp": 1.0, "ba": "anvil", "ea": 1.0, "ans": ["algae", "alike", "alive", "alone"]}, ".ygyy": {"n": 4, "best": "deign", "bi": 1, "exp": 1.0, "ba": "deign", "ea": 1.0, "ans": ["dealt", "exalt", "leant", "leapt"]}, "ggg..": {"n": 4, "best": "acorn", "bi": 1, "exp": 1.0, "ba": "acorn", "ea": 1.0, "ans": ["slack", "slain", "slang", "slash"]}, "gg..g": {"n": 4, "best": "acrid", "bi": 1, "exp": 1.0, "ba": "acrid", "ea": 1.0, "ans": ["slice", "slide", "slime", "slope"]}, "g..gg": {"n": 4, "best": "blimp", "bi": 1, "exp": 1.0, "ba": "blimp", "ea": 1.0, "ans": ["smite", "smote", "spite", "suite"]}, "g.gyg": {"n": 4, "best": "giver", "bi": 1, "exp": 1.0, "ba": "giver", "ea": 1.0, "ans": ["stage", "stake", "stare", "stave"]}, "g.yyy": {"n": 4, "best": "admit", "bi": 1, "exp": 1.0, "ba": "admit", "ea": 1.0, "ans": ["stead", "steak", "steam", "sweat"]}, "g..yg": {"n": 4, "best": "brink", "bi": 1, "exp": 1.0, "ba": "brink", "ea": 1.0, "ans": ["stoke", "stone", "store", "stove"]}, "y..yg": {"n": 4, "best": "abhor", "bi": 1, "exp": 1.0, "ba": "abhor", "ea": 1.0, "ans": ["tense", "terse", "these", "those"]}, "yyy.g": {"n": 3, "best": "abled", "bi": 1, "exp": 1.0, "ba": "abled", "ea": 1.0, "ans": ["aisle", "false", "lapse"]}, "y.y.y": {"n": 3, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["ashen", "askew", "essay"]}, "y.gyy": {"n": 3, "best": "abbey", "bi": 1, "exp": 1.0, "ba": "abbey", "ea": 1.0, "ans": ["beast", "feast", "yeast"]}, ".g.yy": {"n": 3, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["cleft", "elect", "fleet"]}, "..ggy": {"n": 3, "best": "admin", "bi": 1, "exp": 1.0, "ba": "admin", "ea": 1.0, "ans": ["death", "heath", "meaty"]}, "yy...": {"n": 3, "best": "about", "bi": 1, "exp": 1.0, "ba": "about", "ea": 1.0, "ans": ["locus", "lousy", "lupus"]}, "yy..g": {"n": 3, "best": "abode", "bi": 1, "exp": 1.0, "ba": "abode", "ea": 1.0, "ans": ["loose", "louse", "pulse"]}, "y..gy": {"n": 3, "best": "batty", "bi": 1, "exp": 1.0, "ba": "batty", "ea": 1.0, "ans": ["pesto", "testy", "zesty"]}, "gygy.": {"n": 3, "best": "allot", "bi": 1, "exp": 1.0, "ba": "allot", "ea": 1.0, "ans": ["shalt", "stalk", "stall"]}, "gy.yy": {"n": 3, "best": "adapt", "bi": 1, "exp": 1.0, "ba": "adapt", "ea": 1.0, "ans": ["smelt", "spelt", "steel"]}, "..ygg": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["acute", "haute"]}, "..yyg": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["atone", "bathe"]}, "yg..y": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["bless", "flesh"]}, ".g.g.": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["blitz", "cloth"]}, "..ygy": {"n": 2, "best": "abhor", "bi": 1, "exp": 1.0, "ba": "abhor", "ea": 1.0, "ans": ["earth", "theta"]}, ".gggg": {"n": 2, "best": "adapt", "bi": 1, "exp": 1.0, "ba": "adapt", "ea": 1.0, "ans": ["elate", "plate"]}, ".g.gg": {"n": 2, "best": "abide", "bi": 1, "exp": 1.0, "ba": "abide", "ea": 1.0, "ans": ["elite", "flute"]}, ".y.g.": {"n": 2, "best": "abbey", "bi": 1, "exp": 1.0, "ba": "abbey", "ea": 1.0, "ans": ["filth", "lofty"]}, ".yyyg": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["lathe", "table"]}, ".yg.g": {"n": 2, "best": "abhor", "bi": 1, "exp": 1.0, "ba": "abhor", "ea": 1.0, "ans": ["leave", "whale"]}, "yy..y": {"n": 2, "best": "abase", "bi": 1, "exp": 1.0, "ba": "abase", "ea": 1.0, "ans": ["loser", "welsh"]}, ".ggy.": {"n": 2, "best": "abide", "bi": 1, "exp": 1.0, "ba": "abide", "ea": 1.0, "ans": ["plait", "plant"]}, "gyg.g": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["scale", "shale"]}, "g.ggg": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["skate", "state"]}, "gg..y": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["sleek", "sleep"]}, "gg.yy": {"n": 2, "best": "abbey", "bi": 1, "exp": 1.0, "ba": "abbey", "ea": 1.0, "ans": ["sleet", "slept"]}, "gy..g": {"n": 2, "best": "abbot", "bi": 1, "exp": 1.0, "ba": "abbot", "ea": 1.0, "ans": ["smile", "solve"]}, "gy.yg": {"n": 2, "best": "abbey", "bi": 1, "exp": 1.0, "ba": "abbey", "ea": 1.0, "ans": ["stole", "style"]}, "..gyg": {"n": 2, "best": "aback", "bi": 1, "exp": 1.0, "ba": "aback", "ea": 1.0, "ans": ["trace", "trade"]}, ".ygy.": {"n": 2, "best": "abide", "bi": 1, "exp": 1.0, "ba": "abide", "ea": 1.0, "ans": ["trail", "trawl"]}, "y.yyy": {"n": 1, "best": "asset", "bi": 1, "exp": 0.0, "ba": "asset", "ea": 0.0, "ans": ["asset"]}, "yggy.": {"n": 1, "best": "blast", "bi": 1, "exp": 0.0, "ba": "blast", "ea": 0.0, "ans": ["blast"]}, "yg..g": {"n": 1, "best": "close", "bi": 1, "exp": 0.0, "ba": "close", "ea": 0.0, "ans": ["close"]}, ".yygy": {"n": 1, "best": "delta", "bi": 1, "exp": 0.0, "ba": "delta", "ea": 0.0, "ans": ["delta"]}, "yyy.y": {"n": 1, "best": "easel", "bi": 1, "exp": 0.0, "ba": "easel", "ea": 0.0, "ans": ["easel"]}, "yy.yy": {"n": 1, "best": "islet", "bi": 1, "exp": 0.0, "ba": "islet", "ea": 0.0, "ans": ["islet"]}, ".yygg": {"n": 1, "best": "latte", "bi": 1, "exp": 0.0, "ba": "latte", "ea": 0.0, "ans": ["latte"]}, "yyg.g": {"n": 1, "best": "lease", "bi": 1, "exp": 0.0, "ba": "lease", "ea": 0.0, "ans": ["lease"]}, "yyg.y": {"n": 1, "best": "leash", "bi": 1, "exp": 0.0, "ba": "leash", "ea": 0.0, "ans": ["leash"]}, "yygyy": {"n": 1, "best": "least", "bi": 1, "exp": 0.0, "ba": "least", "ea": 0.0, "ans": ["least"]}, ".y.gy": {"n": 1, "best": "lefty", "bi": 1, "exp": 0.0, "ba": "lefty", "ea": 0.0, "ans": ["lefty"]}, ".ygg.": {"n": 1, "best": "loath", "bi": 1, "exp": 0.0, "ba": "loath", "ea": 0.0, "ans": ["loath"]}, "yy.g.": {"n": 1, "best": "lusty", "bi": 1, "exp": 0.0, "ba": "lusty", "ea": 0.0, "ans": ["lusty"]}, "yyg..": {"n": 1, "best": "psalm", "bi": 1, "exp": 0.0, "ba": "psalm", "ea": 0.0, "ans": ["psalm"]}, "gyyg.": {"n": 1, "best": "salty", "bi": 1, "exp": 0.0, "ba": "salty", "ea": 0.0, "ans": ["salty"]}, "gyy.g": {"n": 1, "best": "salve", "bi": 1, "exp": 0.0, "ba": "salve", "ea": 0.0, "ans": ["salve"]}, "g.y.g": {"n": 1, "best": "sauce", "bi": 1, "exp": 0.0, "ba": "sauce", "ea": 0.0, "ans": ["sauce"]}, "g.ygg": {"n": 1, "best": "saute", "bi": 1, "exp": 0.0, "ba": "saute", "ea": 0.0, "ans": ["saute"]}, "gggy.": {"n": 1, "best": "slant", "bi": 1, "exp": 0.0, "ba": "slant", "ea": 0.0, "ans": ["slant"]}, "ggggg": {"n": 1, "best": "slate", "bi": 1, "exp": 0.0, "ba": "slate", "ea": 0.0, "ans": ["slate"]}, "gg.g.": {"n": 1, "best": "sloth", "bi": 1, "exp": 0.0, "ba": "sloth", "ea": 0.0, "ans": ["sloth"]}, "gyyy.": {"n": 1, "best": "splat", "bi": 1, "exp": 0.0, "ba": "splat", "ea": 0.0, "ans": ["splat"]}, "gygyg": {"n": 1, "best": "stale", "bi": 1, "exp": 0.0, "ba": "stale", "ea": 0.0, "ans": ["stale"]}, "gyyyy": {"n": 1, "best": "steal", "bi": 1, "exp": 0.0, "ba": "steal", "ea": 0.0, "ans": ["steal"]}, "g.gg.": {"n": 1, "best": "swath", "bi": 1, "exp": 0.0, "ba": "swath", "ea": 0.0, "ans": ["swath"]}, "y.gyg": {"n": 1, "best": "tease", "bi": 1, "exp": 0.0, "ba": "tease", "ea": 0.0, "ans": ["tease"]}, ".yyg.": {"n": 1, "best": "waltz", "bi": 1, "exp": 0.0, "ba": "waltz", "ea": 0.0, "ans": ["waltz"]}, "..gg.": {"n": 1, "best": "wrath", "bi": 1, "exp": 0.0, "ba": "wrath", "ea": 0.0, "ans": ["wrath"]}};
+const LETTERS = ['S','L','A','T','E'];
+const CLS = ['', 'present', 'correct'];
+let state = [0,0,0,0,0];
+let mode = 'ba';
+
+const tilesEl = document.getElementById('tiles');
+const resultEl = document.getElementById('result');
+
+function renderTiles(){
+  tilesEl.innerHTML='';
+  LETTERS.forEach((L,i)=>{
+    const d=document.createElement('div');
+    d.className='tile '+CLS[state[i]];
+    d.textContent=L;
+    d.addEventListener('click',()=>{ state[i]=(state[i]+1)%3; renderTiles(); renderResult(); });
+    tilesEl.appendChild(d);
+  });
+}
+function patStr(s){ return s.map(x=>'.yg'[x]).join(''); }
+
+function el(tag,cls,txt){ const e=document.createElement(tag); if(cls)e.className=cls; if(txt!=null)e.textContent=txt; return e; }
+
+function renderResult(){
+  const p = patStr(state);
+  resultEl.className='card';
+  resultEl.innerHTML='';
+  if(p==='ggggg'){
+    resultEl.appendChild(el('div','solved','That\u2019s the answer \u2014 slate wins. \uD83D\uDFE9'));
+    return;
+  }
+  const v = DATA[p];
+  if(!v){
+    resultEl.className='card unreach';
+    const head=el('div','rec-head'); head.appendChild(el('div','rec-word','no such pattern')); resultEl.appendChild(head);
+    const sub=el('p','rec-sub'); sub.innerHTML='That color combination can\u2019t come from guessing <b>slate</b>. Double-check the tiles.';
+    resultEl.appendChild(sub); return;
+  }
+  const word = mode==='ba' ? v.ba : v.best;
+  const exp  = mode==='ba' ? v.ea : v.exp;
+  const sameWin = (v.n===1);
+
+  const head=el('div','rec-head');
+  const w=el('div','rec-word',word); w.title='click to copy';
+  const copy=el('span','copy','click to copy');
+  w.addEventListener('click',()=>{ if(navigator.clipboard) navigator.clipboard.writeText(word); copy.textContent='copied \u2713'; });
+  head.appendChild(w); head.appendChild(copy); resultEl.appendChild(head);
+
+  const sub=el('p','rec-sub');
+  sub.innerHTML = sameWin
+    ? 'Only one answer fits \u2014 this guess should win.'
+    : '<b>'+v.n+'</b> possible answers remain. This guess narrows it to about <b>'+exp+'</b> on average.';
+  resultEl.appendChild(sub);
+
+  if(v.n>1){
+    const tg=el('div','toggle');
+    const b1=el('button',mode==='ba'?'on':null,'Familiar word');
+    const b2=el('button',mode==='best'?'on':null,'Max info');
+    b1.addEventListener('click',()=>{mode='ba';renderResult();});
+    b2.addEventListener('click',()=>{mode='best';renderResult();});
+    tg.appendChild(b1); tg.appendChild(b2); resultEl.appendChild(tg);
+  }
+  if(v.ans){
+    const box=el('div','answers');
+    v.ans.forEach(a=>box.appendChild(el('span','chip',a)));
+    resultEl.appendChild(box);
+  }
+}
+
+const ref = Object.entries(DATA).sort((a,b)=>b[1].n-a[1].n);
+const rb=document.getElementById('refbody');
+ref.forEach(([p,v])=>{
+  const tr=el('tr','row'); tr.dataset.p=p;
+  const mini='<span class="mini">'+p.split('').map(ch=>'<i class="'+(ch==='y'?'p':ch==='g'?'c':'')+'"></i>').join('')+'</span>';
+  tr.innerHTML='<td>'+mini+'</td><td>'+v.n+'</td><td><span class="w">'+v.ba+'</span></td><td><span class="w">'+v.best+'</span></td>';
+  tr.addEventListener('click',()=>{ state=p.split('').map(c=>c==='y'?1:c==='g'?2:0); renderTiles(); renderResult(); window.scrollTo({top:0,behavior:'smooth'}); });
+  rb.appendChild(tr);
+});
+
+renderTiles(); renderResult();
+</script>
+</body>
+</html>
