@@ -22,17 +22,17 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-WORD_LEN = 5
+WORD_LENGTH = 5
 MAX_GUESSES = 6
 
-WORD_FILE = Path(__file__).with_name("valid-wordle-words.txt")
-ANSWER_FILE = Path(__file__).with_name("wordle-answers.txt")
+VALID_WORDS_PATH = Path(__file__).with_name("valid-wordle-words.txt")
+ANSWERS_PATH = Path(__file__).with_name("wordle-answers.txt")
 
-# Max score() calls per guess decision (~1.25us each).
-SEARCH_BUDGET = 1_000_000
-MIN_SHORTLIST = 100
+# Max score_guess() calls per guess decision (~1.25us each).
+MAX_SCORE_CALLS = 1_000_000
+MIN_SHORTLIST_SIZE = 100
 
-DEFAULT_WORDS = """
+BUILTIN_WORDS = """
 about above abuse actor acute admit adopt adult after again agent agree ahead
 alarm album alert alike alive allow alone along alter among anger angle angry
 apart apple apply arena argue arise array aside asset audio audit avoid award
@@ -73,74 +73,77 @@ worse worst worth would wound write wrong wrote yield young youth
 """.split()
 
 
-def score(guess: str, answer: str) -> str:
+def score_guess(guess: str, answer: str) -> str:
     """Return the Wordle feedback pattern for `guess` against `answer`.
 
     Greens are assigned first; yellows are then handed out only while unmatched
     copies of that letter remain in the answer, so duplicates behave like the
     real game (e.g. guess "speed" vs answer "abide" -> "..Y.Y").
     """
-    result = ["."] * WORD_LEN
+    result = ["."] * WORD_LENGTH
     remaining = Counter()
 
-    for i, (g, a) in enumerate(zip(guess, answer)):
-        if g == a:
+    for i, (guess_letter, answer_letter) in enumerate(zip(guess, answer)):
+        if guess_letter == answer_letter:
             result[i] = "G"
         else:
-            remaining[a] += 1
+            remaining[answer_letter] += 1
 
-    for i, g in enumerate(guess):
-        if result[i] == "." and remaining[g] > 0:
+    for i, letter in enumerate(guess):
+        if result[i] == "." and remaining[letter] > 0:
             result[i] = "Y"
-            remaining[g] -= 1
+            remaining[letter] -= 1
 
     return "".join(result)
 
 
 def filter_candidates(candidates, guess, pattern):
     """Keep only words that would have produced `pattern` for `guess`."""
-    return [w for w in candidates if score(guess, w) == pattern]
+    return [word for word in candidates if score_guess(guess, word) == pattern]
 
 
-def entropy(guess, candidates):
+def calculate_entropy(guess, candidates):
     """Expected information (bits) gained by guessing `guess`."""
-    buckets = Counter(score(guess, w) for w in candidates)
-    n = len(candidates)
-    return -sum((c / n) * math.log2(c / n) for c in buckets.values())
+    pattern_counts = Counter(score_guess(guess, word) for word in candidates)
+    total = len(candidates)
+    return -sum((count / total) * math.log2(count / total)
+                for count in pattern_counts.values())
 
 
-def shortlist(candidates, k):
-    """Return the `k` candidates most likely to be informative guesses.
+def shortlist_candidates(candidates, size):
+    """Return the `size` candidates most likely to be informative guesses.
 
     Words are ranked by how many candidates share their letters (overall and
     in the same position), a cheap stand-in for entropy.
     """
-    letters, positions = Counter(), Counter()
-    for w in candidates:
-        letters.update(set(w))
-        positions.update(enumerate(w))
+    letter_counts, position_counts = Counter(), Counter()
+    for word in candidates:
+        letter_counts.update(set(word))
+        position_counts.update(enumerate(word))
 
-    def heuristic(g):
-        return sum(letters[c] for c in set(g)) + sum(positions[p] for p in enumerate(g))
+    def letter_frequency_score(word):
+        return (sum(letter_counts[letter] for letter in set(word))
+                + sum(position_counts[position] for position in enumerate(word)))
 
-    return sorted(heapq.nlargest(k, candidates, key=heuristic))
+    return sorted(heapq.nlargest(size, candidates, key=letter_frequency_score))
 
 
-def best_guess(candidates):
+def select_best_guess(candidates):
     """Pick the remaining candidate that maximizes expected information.
 
     Only words that could still be the answer are considered, so every guess
     can win outright. The chosen word splits the other candidates into the
     most even feedback groups, eliminating the most of them on average.
     Scoring every candidate against every other is too slow for large lists,
-    so beyond SEARCH_BUDGET score() calls only a heuristic shortlist is evaluated.
+    so beyond MAX_SCORE_CALLS score_guess() calls only a heuristic shortlist is evaluated.
     """
     if len(candidates) <= 2:
         return candidates[0]
     pool = candidates
-    if len(candidates) ** 2 > SEARCH_BUDGET:
-        pool = shortlist(candidates, max(MIN_SHORTLIST, SEARCH_BUDGET // len(candidates)))
-    return max(pool, key=lambda g: entropy(g, candidates))
+    if len(candidates) ** 2 > MAX_SCORE_CALLS:
+        shortlist_size = max(MIN_SHORTLIST_SIZE, MAX_SCORE_CALLS // len(candidates))
+        pool = shortlist_candidates(candidates, shortlist_size)
+    return max(pool, key=lambda guess: calculate_entropy(guess, candidates))
 
 
 class Solver:
@@ -160,24 +163,25 @@ class Solver:
     def suggest(self):
         if not self.history:
             return self.first_guess
-        return best_guess(self.candidates)
+        return select_best_guess(self.candidates)
 
     def update(self, guess, pattern):
         self.history.append((guess, pattern))
         self.candidates = filter_candidates(self.candidates, guess, pattern)
         if not self.candidates and self.fallback:
             self.candidates, self.fallback = self.fallback, []
-            for g, p in self.history:
-                self.candidates = filter_candidates(self.candidates, g, p)
+            for past_guess, past_pattern in self.history:
+                self.candidates = filter_candidates(
+                    self.candidates, past_guess, past_pattern)
 
 
 def read_words(path):
-    with open(path) as f:
-        words = {line.strip().lower() for line in f}
-    return sorted(w for w in words if len(w) == WORD_LEN and w.isalpha())
+    with open(path) as file:
+        words = {line.strip().lower() for line in file}
+    return sorted(word for word in words if len(word) == WORD_LENGTH and word.isalpha())
 
 
-def load_lists(words_path, answers_path):
+def load_word_lists(words_path, answers_path):
     """Return (allowed guesses, solver candidates, answer pool for games).
 
     Allowed guesses come from the word file (valid-wordle-words.txt by
@@ -186,31 +190,32 @@ def load_lists(words_path, answers_path):
     could be the answer, while games draw secrets from the common built-in
     words so they stay fair.
     """
-    path = Path(words_path) if words_path else WORD_FILE
+    path = Path(words_path) if words_path else VALID_WORDS_PATH
     if path.exists():
         allowed = read_words(path)
     elif words_path:
         sys.exit(f"Word file not found: {path}")
     else:
-        print(f"{WORD_FILE.name} not found; using built-in words.", file=sys.stderr)
-        allowed = sorted(set(DEFAULT_WORDS))
+        print(f"{VALID_WORDS_PATH.name} not found; using built-in words.", file=sys.stderr)
+        allowed = sorted(set(BUILTIN_WORDS))
     allowed_set = set(allowed)
 
     if answers_path and not Path(answers_path).exists():
         sys.exit(f"Answer file not found: {answers_path}")
-    if answers_path or ANSWER_FILE.exists():
-        answers = read_words(answers_path or ANSWER_FILE)
+    if answers_path or ANSWERS_PATH.exists():
+        answers = read_words(answers_path or ANSWERS_PATH)
         candidates = answers
     else:
-        answers = sorted(w for w in set(DEFAULT_WORDS) if w in allowed_set)
+        answers = sorted(word for word in set(BUILTIN_WORDS) if word in allowed_set)
         candidates = allowed
     allowed = sorted(allowed_set.union(answers))
     return allowed, candidates, answers
 
 
-def colorize(guess, pattern):
+def format_feedback(guess, pattern):
     colors = {"G": "\033[42;30m", "Y": "\033[43;30m", ".": "\033[100;37m"}
-    return "".join(f"{colors[p]} {c.upper()} \033[0m" for c, p in zip(guess, pattern))
+    return "".join(f"{colors[mark]} {letter.upper()} \033[0m"
+                   for letter, mark in zip(guess, pattern))
 
 
 def solve_word(answer, candidates, first_guess, fallback=()):
@@ -220,31 +225,31 @@ def solve_word(answer, candidates, first_guess, fallback=()):
     while True:
         guess = solver.suggest()
         guesses.append(guess)
-        pattern = score(guess, answer)
-        if pattern == "G" * WORD_LEN:
+        pattern = score_guess(guess, answer)
+        if pattern == "G" * WORD_LENGTH:
             return guesses
         solver.update(guess, pattern)
 
 
-def cmd_play(allowed, answers):
+def run_play(allowed, answers):
     answer = random.choice(answers)
     valid = set(allowed)
-    print(f"Guess the {WORD_LEN}-letter word. You have {MAX_GUESSES} tries.")
+    print(f"Guess the {WORD_LENGTH}-letter word. You have {MAX_GUESSES} tries.")
     for turn in range(1, MAX_GUESSES + 1):
         while True:
             guess = input(f"[{turn}/{MAX_GUESSES}] > ").strip().lower()
             if guess in valid:
                 break
             print("Not in word list.")
-        pattern = score(guess, answer)
-        print(colorize(guess, pattern))
-        if pattern == "G" * WORD_LEN:
+        pattern = score_guess(guess, answer)
+        print(format_feedback(guess, pattern))
+        if pattern == "G" * WORD_LENGTH:
             print(f"Solved in {turn}!")
             return
     print(f"Out of guesses. The word was {answer.upper()}.")
 
 
-def cmd_solve(allowed, candidates, first_guess):
+def run_solve(allowed, candidates, first_guess):
     solver = Solver(candidates, first_guess, fallback=allowed)
     valid = set(allowed)
     print("Enter feedback as 5 chars: G=green, Y=yellow, .=gray (or 'q' to quit).")
@@ -259,12 +264,12 @@ def cmd_solve(allowed, candidates, first_guess):
         guess = typed or guess
         while True:
             pattern = input("Feedback: ").strip().upper()
-            if pattern == "Q" or (len(pattern) == WORD_LEN and set(pattern) <= set("GY.")):
+            if pattern == "Q" or (len(pattern) == WORD_LENGTH and set(pattern) <= set("GY.")):
                 break
-            print(f"Use {WORD_LEN} characters of G, Y and '.'")
+            print(f"Use {WORD_LENGTH} characters of G, Y and '.'")
         if pattern == "Q":
             return
-        if pattern == "G" * WORD_LEN:
+        if pattern == "G" * WORD_LENGTH:
             print("Solved!")
             return
         solver.update(guess, pattern)
@@ -275,25 +280,28 @@ def cmd_solve(allowed, candidates, first_guess):
             print("Remaining:", ", ".join(solver.candidates))
 
 
-def cmd_auto(allowed, candidates, answer, first_guess):
+def run_auto(allowed, candidates, answer, first_guess):
     for guess in solve_word(answer, candidates, first_guess, fallback=allowed):
-        print(colorize(guess, score(guess, answer)))
+        print(format_feedback(guess, score_guess(guess, answer)))
 
 
-def cmd_bench(candidates, answers, first_guess, limit):
+def run_benchmark(candidates, answers, first_guess, limit):
     if limit and limit < len(answers):
         answers = random.Random(0).sample(answers, limit)
     print(f"Opening guess: {first_guess.upper()}   Answers tested: {len(answers)}")
-    counts = Counter(len(solve_word(w, candidates, first_guess)) for w in answers)
-    total = sum(counts.values())
-    for n in sorted(counts):
-        print(f"{n} guesses: {counts[n]:4d}  {'#' * (60 * counts[n] // total)}")
-    avg = sum(n * c for n, c in counts.items()) / total
-    fails = sum(c for n, c in counts.items() if n > MAX_GUESSES)
-    print(f"Average: {avg:.3f}   Failures (>{MAX_GUESSES}): {fails}/{total}")
+    games_by_guess_count = Counter(
+        len(solve_word(answer, candidates, first_guess)) for answer in answers)
+    total_games = sum(games_by_guess_count.values())
+    for guess_count, games in sorted(games_by_guess_count.items()):
+        print(f"{guess_count} guesses: {games:4d}  {'#' * (60 * games // total_games)}")
+    average = sum(guess_count * games
+                  for guess_count, games in games_by_guess_count.items()) / total_games
+    failures = sum(games for guess_count, games in games_by_guess_count.items()
+                   if guess_count > MAX_GUESSES)
+    print(f"Average: {average:.3f}   Failures (>{MAX_GUESSES}): {failures}/{total_games}")
 
 
-MODES = {
+MODE_DESCRIPTIONS = {
     "play": "Guess a hidden word yourself",
     "solve": "Get suggestions for a real Wordle game",
     "auto": "Watch the solver crack a word",
@@ -312,12 +320,12 @@ def parse_limit(text):
     return limit
 
 
-def choose_mode(candidates):
+def prompt_for_mode(candidates):
     """Ask for a mode in the terminal; return {'mode', 'answer', 'limit'} or None."""
     candidate_set = set(candidates)
-    modes = list(MODES)
+    modes = list(MODE_DESCRIPTIONS)
     for i, mode in enumerate(modes, start=1):
-        print(f"  {i}. {mode:<6} {MODES[mode]}")
+        print(f"  {i}. {mode:<6} {MODE_DESCRIPTIONS[mode]}")
     while True:
         picked = input("Choose a mode (1-4, q to quit): ").strip().lower()
         if picked == "q":
@@ -345,10 +353,10 @@ def choose_mode(candidates):
 
 def main():
     parser = argparse.ArgumentParser(description="Wordle game and solver")
-    parser.add_argument("mode", nargs="?", choices=list(MODES),
+    parser.add_argument("mode", nargs="?", choices=list(MODE_DESCRIPTIONS),
                         help="omit to pick a mode from a menu")
     parser.add_argument("answer", nargs="?", help="answer word for 'auto' mode")
-    parser.add_argument("--words", help=f"allowed-guess file (default: {WORD_FILE.name})")
+    parser.add_argument("--words", help=f"allowed-guess file (default: {VALID_WORDS_PATH.name})")
     parser.add_argument("--answers", help="possible-answer file; narrows the solver's search")
     parser.add_argument("--first", default="slate", type=str.lower,
                         help="opening guess (default: slate)")
@@ -356,12 +364,12 @@ def main():
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be at least 1")
-    if len(args.first) != WORD_LEN or not args.first.isalpha():
-        parser.error(f"--first must be a {WORD_LEN}-letter word")
+    if len(args.first) != WORD_LENGTH or not args.first.isalpha():
+        parser.error(f"--first must be a {WORD_LENGTH}-letter word")
 
-    allowed, candidates, answers = load_lists(args.words, args.answers)
+    allowed, candidates, answers = load_word_lists(args.words, args.answers)
     if args.mode is None:
-        choice = choose_mode(allowed)
+        choice = prompt_for_mode(allowed)
         if choice is None:
             return
         args.mode = choice["mode"]
@@ -369,18 +377,18 @@ def main():
         args.limit = choice.get("limit", args.limit)
 
     if args.mode == "play":
-        cmd_play(allowed, answers)
+        run_play(allowed, answers)
     elif args.mode == "solve":
-        cmd_solve(allowed, candidates, args.first)
+        run_solve(allowed, candidates, args.first)
     elif args.mode == "auto":
         answer = (args.answer or "").lower()
-        if len(answer) != WORD_LEN:
-            sys.exit(f"auto mode needs a {WORD_LEN}-letter answer")
+        if len(answer) != WORD_LENGTH:
+            sys.exit(f"auto mode needs a {WORD_LENGTH}-letter answer")
         if answer not in allowed:
             sys.exit(f"{answer!r} is not in the word list")
-        cmd_auto(allowed, candidates, answer, args.first)
+        run_auto(allowed, candidates, answer, args.first)
     else:
-        cmd_bench(candidates, answers, args.first, args.limit)
+        run_benchmark(candidates, answers, args.first, args.limit)
 
 
 if __name__ == "__main__":

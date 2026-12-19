@@ -8,23 +8,23 @@ import wordle
 SCRIPT = Path(wordle.__file__)
 
 
-def run(*args):
+def run_cli(*args):
     return subprocess.run([sys.executable, str(SCRIPT), *args],
                           capture_output=True, text=True, timeout=60)
 
 
 class ScoreTest(unittest.TestCase):
     def test_feedback(self):
-        self.assertEqual(wordle.score("crane", "crane"), "GGGGG")
-        self.assertEqual(wordle.score("slate", "crane"), "..G.G")
+        self.assertEqual(wordle.score_guess("crane", "crane"), "GGGGG")
+        self.assertEqual(wordle.score_guess("slate", "crane"), "..G.G")
 
     def test_duplicate_letters(self):
-        self.assertEqual(wordle.score("speed", "abide"), "..Y.Y")
+        self.assertEqual(wordle.score_guess("speed", "abide"), "..Y.Y")
 
 
 class SolverTest(unittest.TestCase):
     def test_solves_word(self):
-        allowed, candidates, _ = wordle.load_lists(None, None)
+        allowed, candidates, _ = wordle.load_word_lists(None, None)
         guesses = wordle.solve_word("crane", candidates, "slate", allowed)
         self.assertEqual(guesses[-1], "crane")
 
@@ -35,7 +35,7 @@ class SolverTest(unittest.TestCase):
 
 class CommandLineTest(unittest.TestCase):
     def assert_rejected(self, message, *args):
-        result = run(*args)
+        result = run_cli(*args)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(message, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
@@ -54,7 +54,7 @@ class CommandLineTest(unittest.TestCase):
         self.assert_rejected("Answer file not found", "auto", "crane", "--answers", "nope.txt")
 
     def test_valid_options(self):
-        result = run("bench", "--limit", "2", "--first", "CRANE")
+        result = run_cli("bench", "--limit", "2", "--first", "CRANE")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Answers tested: 2", result.stdout)
 
