@@ -1,4 +1,4 @@
-# Wordle
+# Wordle Solver
 
 A Wordle game and solver in a single Python script. You can play Wordle in
 the terminal, get guess suggestions for a real game, watch the solver crack a
