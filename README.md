@@ -16,7 +16,6 @@ word, or benchmark how well it does.
 | `wordle.py`              | The program                                     |
 | `valid-wordle-words.txt` | Every word accepted as a guess                  |
 | `wordle-answers.txt`     | Words that can be the answer (the original Wordle list) |
-| `slate-helper.html`      | Standalone web page that suggests a second guess after SLATE |
 
 Keep the two word lists in the same folder as `wordle.py`.
 
@@ -129,12 +128,6 @@ shortlist of words with common letters, to keep each guess fast.
 If your feedback rules out every word in the answer list (for example, an
 answer that was added to Wordle later), the solver switches to searching the
 full list of valid words.
-
-## SLATE helper page
-
-Open `slate-helper.html` in a browser if you always start with SLATE. Tap the
-tiles to match the colors Wordle gave you, and the page suggests your next
-guess. It doesn't need Python or the word lists.
 
 ## Tests
 
