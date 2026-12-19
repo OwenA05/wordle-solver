@@ -11,11 +11,11 @@ word, or benchmark how well it does.
 
 ## Files
 
-| File                     | Purpose                                         |
-| ------------------------ | ----------------------------------------------- |
-| `wordle.py`              | The program                                     |
-| `valid-wordle-words.txt` | Every word accepted as a guess                  |
-| `wordle-answers.txt`     | Words that can be the answer (the original Wordle list) |
+| File               | Purpose                                                 |
+| ------------------ | ------------------------------------------------------- |
+| `wordle.py`        | The program                                             |
+| `valid-words.txt`  | Every word accepted as a guess                          |
+| `answer-words.txt` | Words that can be the answer (the original Wordle list) |
 
 Keep the two word lists in the same folder as `wordle.py`.
 
@@ -49,7 +49,7 @@ Enter. Each guess is shown with colored tiles:
 - **Yellow**: the letter is in the word, but in a different spot
 - **Gray**: the letter isn't in the word
 
-Guesses must be in `valid-wordle-words.txt`.
+Guesses must be in `valid-words.txt`.
 
 ### `solve`
 
@@ -83,7 +83,7 @@ Runs the solver against many answers and prints how many guesses each took,
 the average, and how many games needed more than 6 guesses.
 
 ```sh
-python wordle.py bench             # every answer in wordle-answers.txt
+python wordle.py bench             # every answer in answer-words.txt
 python wordle.py bench --limit 50  # a sample of 50 answers
 ```
 

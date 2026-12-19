@@ -7,9 +7,9 @@ Usage:
     python wordle.py bench [--limit N] # run the solver over the answer pool
 
 Feedback strings use: G = green (right spot), Y = yellow (wrong spot), . = gray.
-Guesses are checked against valid-wordle-words.txt next to this script; pass
+Guesses are checked against valid-words.txt next to this script; pass
 --words FILE to use another list (one 5-letter word per line). The solver
-assumes the answer is in wordle-answers.txt (the original Wordle answer list)
+assumes the answer is in answer-words.txt (the original Wordle answer list)
 and only searches every valid word if no listed answer fits; pass
 --answers FILE to use another answer list.
 """
@@ -25,8 +25,8 @@ from pathlib import Path
 WORD_LENGTH = 5
 MAX_GUESSES = 6
 
-VALID_WORDS_PATH = Path(__file__).with_name("valid-wordle-words.txt")
-ANSWERS_PATH = Path(__file__).with_name("wordle-answers.txt")
+VALID_WORDS_PATH = Path(__file__).with_name("valid-words.txt")
+ANSWERS_PATH = Path(__file__).with_name("answer-words.txt")
 
 # Max score_guess() calls per guess decision (~1.25us each).
 MAX_SCORE_CALLS = 1_000_000
@@ -184,8 +184,8 @@ def read_words(path):
 def load_word_lists(words_path, answers_path):
     """Return (allowed guesses, solver candidates, answer pool for games).
 
-    Allowed guesses come from the word file (valid-wordle-words.txt by
-    default) and answers from the answers file (wordle-answers.txt by
+    Allowed guesses come from the word file (valid-words.txt by
+    default) and answers from the answers file (answer-words.txt by
     default). Without an answers file the solver must assume any valid word
     could be the answer, while games draw secrets from the common built-in
     words so they stay fair.
